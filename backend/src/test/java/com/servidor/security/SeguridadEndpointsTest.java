@@ -83,11 +83,12 @@ class SeguridadEndpointsTest {
 
     @Test
     void cors_permiteElFrontend_yRechazaOtrosOrigenes() throws Exception {
+        // MockMvc atiende en http://localhost, por eso se prueba con el origen de Live Server.
         mvc.perform(options("/api/juegos")
-                        .header("Origin", "http://localhost")
+                        .header("Origin", "http://localhost:5500")
                         .header("Access-Control-Request-Method", "GET"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost"));
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5500"));
 
         mvc.perform(options("/api/juegos")
                         .header("Origin", "http://sitio-malicioso.example")
