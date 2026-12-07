@@ -46,10 +46,10 @@
       <artifactId>spring-boot-starter-validation</artifactId>
     </dependency>
 
-    <!-- BCrypt (hash de contrasenas) sin activar Spring Security completo -->
+    <!-- Spring Security: autenticacion con JWT, autorizacion por roles y BCrypt -->
     <dependency>
-      <groupId>org.springframework.security</groupId>
-      <artifactId>spring-security-crypto</artifactId>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security</artifactId>
     </dependency>
 
     <!-- JWT -->
@@ -74,6 +74,11 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-test</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>

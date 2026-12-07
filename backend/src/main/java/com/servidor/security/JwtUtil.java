@@ -13,23 +13,32 @@ import java.util.Date;
 @Component
 public class JwtUtil {
 
+    public static final String ROL_POR_DEFECTO = "CLIENTE";
+
     @Value("${pixelvault.jwt.secret:pixelvault-secret-key-cambiar-en-produccion-2026}")
     private String secret;
 
-    @Value("${pixelvault.jwt.expiration-ms:7200000}") // 2 horas, igual que el server.js original
+    @Value("${pixelvault.jwt.expiration-ms:7200000}") // 2 horas
     private long expirationMs;
 
     private Key getSigningKey() {
         return Keys.hmacShaKeyFor(secret.getBytes());
     }
 
+    /** Genera un token para un cliente (rol CLIENTE). */
     public String generarToken(Long usuarioId, String username) {
+        return generarToken(usuarioId, username, ROL_POR_DEFECTO);
+    }
+
+    /** Genera un token que incluye el rol, usado por Spring Security para autorizar. */
+    public String generarToken(Long usuarioId, String username, String rol) {
         Date ahora = new Date();
         Date expiracion = new Date(ahora.getTime() + expirationMs);
         return Jwts.builder()
                 .setSubject(username)
                 .claim("id", usuarioId)
                 .claim("username", username)
+                .claim("rol", rol == null || rol.isBlank() ? ROL_POR_DEFECTO : rol)
                 .setIssuedAt(ahora)
                 .setExpiration(expiracion)
                 .signWith(getSigningKey(), SignatureAlgorithm.HS256)

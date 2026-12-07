@@ -33,6 +33,9 @@ services:
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-admin}
       PIXELVAULT_JWT_SECRET: ${PIXELVAULT_JWT_SECRET:-pixelvault-secret-key-cambiar-en-produccion-2026}
+      PIXELVAULT_ADMIN_USERNAME: ${PIXELVAULT_ADMIN_USERNAME:-}
+      PIXELVAULT_ADMIN_PASSWORD: ${PIXELVAULT_ADMIN_PASSWORD:-}
+      PIXELVAULT_CORS_ORIGINS: ${PIXELVAULT_CORS_ORIGINS:-http://localhost,http://127.0.0.1,http://localhost:3000,http://127.0.0.1:3000,http://localhost:5500,http://127.0.0.1:5500}
     restart: unless-stopped
 
   frontend:

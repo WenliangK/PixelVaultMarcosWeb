@@ -76,9 +76,11 @@ Debe devolver el listado de juegos en JSON.
 
 ## 4. Abrir el frontend
 
-No necesita servidor propio: abre `Frontend/index.html` directamente en el navegador
-(doble clic, o clic derecho → "Abrir con..."), o sírvelo con cualquier servidor estático,
-por ejemplo:
+Sírvelo con un servidor estático (o usa Docker, que lo publica en http://localhost).
+Por seguridad, la API solo acepta peticiones de los orígenes configurados en
+`PIXELVAULT_CORS_ORIGINS` (por defecto `http://localhost`, el puerto 3000 de `npx serve`
+y el 5500 de Live Server). Si abres `index.html` con doble clic (`file://`), el navegador
+no envía un origen permitido y la página funciona con el catálogo local de respaldo.
 
 ```bash
 cd Frontend
@@ -104,7 +106,8 @@ página, sincroniza el catálogo real desde PostgreSQL automáticamente.
    `GAMER20` o `VAULT15`) validado contra `POST /api/cupones/validar`, y finaliza la compra
    (`POST /api/compras`, requiere haber iniciado sesión).
 5. **Modal de autenticación y perfil** — registro (`POST /api/registro`) e inicio de sesión
-   (`POST /api/login`) con JWT; el panel de perfil muestra el historial local de compras.
+   (`POST /api/login`) con JWT; el perfil muestra las compras y devoluciones guardadas en
+   PostgreSQL y permite solicitar una devolución.
 
 ## 6. Endpoints principales (para mostrar en la sustentación)
 
@@ -116,20 +119,44 @@ página, sincroniza el catálogo real desde PostgreSQL automáticamente.
 | GET    | `/api/juegos/{id}`          | RF-03: detalle de un juego                      | No   |
 | POST   | `/api/cupones/validar`      | RF-05: valida un código de cupón                | No   |
 | POST   | `/api/compras`              | RF-04: crea Compra + DetalleCompra              | Sí (Bearer token) |
-| GET    | `/api/compras/historial`    | Historial de compras del usuario autenticado    | Sí (Bearer token) |
+| GET    | `/api/compras/historial`    | RF-07: historial del usuario autenticado        | Sí (Bearer token) |
+| POST   | `/api/devoluciones`         | RF-08: solicita la devolución de una compra     | Sí (Bearer token) |
+| GET    | `/api/devoluciones`         | RF-08: devoluciones del usuario autenticado     | Sí (Bearer token) |
+| GET    | `/api/admin/devoluciones?estado=PENDIENTE` | CU-08: solicitudes por estado     | Rol ADMIN |
+| PUT    | `/api/admin/devoluciones/{id}` | CU-08: aprueba o rechaza (`{"estado":"APROBADA"}`) | Rol ADMIN |
+| GET    | `/api/admin/reportes/ventas?desde=&hasta=` | RF-09 / R2: ventas, ticket promedio, por plataforma y por día | Rol ADMIN |
+| GET    | `/api/admin/reportes/inventario` | RF-09 / R3: stock con estado Agotado, Pocas unidades o Disponible | Rol ADMIN |
+
+### Seguridad con Spring Security
+
+- Autenticación sin sesión con JWT (2 h); el token incluye el rol del usuario.
+- Autorización por rutas en `SecurityConfig`: público (registro, login, catálogo, cupones),
+  usuario autenticado (compras y devoluciones) y rol `ADMIN` (`/api/admin/**`).
+- Sin token o con token vencido: `401`. Con un rol sin permiso: `403`. Ambos con `{"error": "..."}`.
+- La cuenta de administrador se crea al arrancar si existen `PIXELVAULT_ADMIN_USERNAME` y
+  `PIXELVAULT_ADMIN_PASSWORD` en el `.env` (ver `.env.example`).
+
+Ejemplo con el administrador:
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8080/api/login -H "Content-Type: application/json" \
+  -d '{"username":"admin@pixelvault.pe","password":"<tu clave de .env>"}' | sed 's/.*"token":"\([^"]*\)".*/\1/')
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/admin/reportes/inventario
+```
 
 ## 7. Estructura del backend (arquitectura por capas, ver Diagrama de Clases)
 
 ```
 com.pixelvault
-├── controller/   UsuarioController, JuegoController, CuponController, CompraController
-├── service/      interfaces (UsuarioService, JuegoService, CompraService)
-├── service/impl/ implementaciones (UsuarioServiceImpl, JuegoServiceImpl, CompraServiceImpl)
-├── repository/   UsuarioRepository, JuegoRepository, CuponRepository, CompraRepository
-├── model/        Usuario, Juego, Cupon, Compra, DetalleCompra  (entidades JPA -> Diagrama ER)
-├── dto/          AuthRequest, CompraRequest, CuponRequest
+├── controller/   UsuarioController, JuegoController, CuponController, CompraController, DevolucionController, AdminController
+├── service/      interfaces (UsuarioService, JuegoService, CompraService, DevolucionService, ReporteService)
+├── service/impl/ implementaciones (UsuarioServiceImpl, JuegoServiceImpl, CompraServiceImpl, DevolucionServiceImpl, ReporteServiceImpl)
+├── repository/   UsuarioRepository, JuegoRepository, CuponRepository, CompraRepository, DevolucionRepository
+├── model/        Usuario, Juego, Cupon, Compra, DetalleCompra, Devolucion  (entidades JPA -> Diagrama ER)
+├── dto/          AuthRequest, CompraRequest, CuponRequest, DevolucionRequest, ResolverDevolucionRequest,
+│                 CompraResumen, DevolucionResponse, ReporteVentas, ReporteInventario
 ├── security/     JwtUtil, JwtAuthFilter
-└── config/       CorsConfig, GlobalExceptionHandler
+└── config/       SecurityConfig (Spring Security + CORS), AdminInitializer, GlobalExceptionHandler
 ```
 
 ## 8. Notas técnicas

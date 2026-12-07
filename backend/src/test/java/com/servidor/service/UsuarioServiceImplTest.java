@@ -69,7 +69,7 @@ class UsuarioServiceImplTest {
         guardado.setId(7L);
 
         when(usuarioRepository.findByUsername("ana@correo.com")).thenReturn(Optional.of(guardado));
-        when(jwtUtil.generarToken(7L, "ana@correo.com")).thenReturn("token-de-prueba");
+        when(jwtUtil.generarToken(7L, "ana@correo.com", "CLIENTE")).thenReturn("token-de-prueba");
 
         assertEquals("token-de-prueba", service.autenticar("ana@correo.com", "secreto123"));
     }
