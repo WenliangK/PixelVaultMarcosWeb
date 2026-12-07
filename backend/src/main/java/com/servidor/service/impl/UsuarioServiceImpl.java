@@ -40,6 +40,6 @@ public class UsuarioServiceImpl implements UsuarioService {
             throw new NegocioException("Contrasena incorrecta");
         }
 
-        return jwtUtil.generarToken(usuario.getId(), usuario.getUsername());
+        return jwtUtil.generarToken(usuario.getId(), usuario.getUsername(), usuario.getRol());
     }
 }

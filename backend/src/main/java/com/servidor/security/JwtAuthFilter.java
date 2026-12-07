@@ -1,27 +1,28 @@
 package com.servidor.security;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
-
+/**
+ * Lee el token JWT de la cabecera Authorization y, si es valido, registra al usuario
+ * y su rol en el contexto de Spring Security. La decision de permitir o negar el acceso
+ * la toma SecurityConfig (autorizacion por rutas y roles).
+ */
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
-    private static final List<String> RUTAS_PROTEGIDAS = List.of("/api/compras");
-
     private final JwtUtil jwtUtil;
-    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public JwtAuthFilter(JwtUtil jwtUtil) {
         this.jwtUtil = jwtUtil;
@@ -31,39 +32,29 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
-        String path = request.getRequestURI();
-        boolean requiereAuth = RUTAS_PROTEGIDAS.stream().anyMatch(path::startsWith);
-
-        if (!requiereAuth) {
-            filterChain.doFilter(request, response);
-            return;
-        }
-
         String header = request.getHeader("Authorization");
-        if (header == null || !header.startsWith("Bearer ")) {
-            enviarError(response, "Token no proporcionado. Inicia sesion nuevamente.");
-            return;
-        }
+        if (header != null && header.startsWith("Bearer ")) {
+            try {
+                Claims claims = jwtUtil.validarYObtenerClaims(header.substring(7));
+                // toString()->parseLong: JJWT puede deserializar el numero como Integer o Long.
+                Long usuarioId = Long.parseLong(claims.get("id").toString());
+                Object rolClaim = claims.get("rol");
+                String rol = rolClaim == null ? JwtUtil.ROL_POR_DEFECTO : rolClaim.toString();
 
-        String token = header.substring(7);
-        try {
-            Claims claims = jwtUtil.validarYObtenerClaims(token);
-            // Se castea via toString()->parseLong para evitar problemas de tipo
-            // (JJWT puede deserializar numeros JSON como Integer o Long segun el valor).
-            Long usuarioId = Long.parseLong(claims.get("id").toString());
-            request.setAttribute("usuarioId", usuarioId);
-            request.setAttribute("username", claims.getSubject());
-            filterChain.doFilter(request, response);
-        } catch (Exception e) {
-            enviarError(response, "Token invalido o expirado.");
-        }
-    }
+                UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                        claims.getSubject(), null, List.of(new SimpleGrantedAuthority("ROLE_" + rol)));
+                SecurityContextHolder.getContext().setAuthentication(auth);
 
-    private void enviarError(HttpServletResponse response, String mensaje) throws IOException {
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-        response.setContentType("application/json");
-        Map<String, String> body = new HashMap<>();
-        body.put("error", mensaje);
-        response.getWriter().write(objectMapper.writeValueAsString(body));
+                // Los controladores leen el id del usuario autenticado desde aqui.
+                request.setAttribute("usuarioId", usuarioId);
+                request.setAttribute("username", claims.getSubject());
+                request.setAttribute("rol", rol);
+            } catch (Exception e) {
+                // Token invalido o expirado: la peticion sigue como anonima y
+                // Spring Security responde 401 si la ruta exige autenticacion.
+                SecurityContextHolder.clearContext();
+            }
+        }
+        filterChain.doFilter(request, response);
     }
 }

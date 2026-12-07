@@ -4,6 +4,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.servidor.dto.CompraRequest;
+import com.servidor.dto.CompraResumen;
 import com.servidor.model.*;
 import com.servidor.repository.CompraRepository;
 import com.servidor.repository.CuponRepository;
@@ -52,6 +53,14 @@ public class CompraServiceImpl implements CompraService {
                 throw new NegocioException("Cantidad invalida para " + juego.getNombre());
             }
 
+            // INC-07: la compra valida y descuenta el stock dentro de la misma transaccion.
+            int stockActual = juego.getStock() == null ? 0 : juego.getStock();
+            if (stockActual < item.getCantidad()) {
+                throw new NegocioException("Stock insuficiente para " + juego.getNombre()
+                        + " (disponible: " + stockActual + ")");
+            }
+            juego.setStock(stockActual - item.getCantidad());
+
             BigDecimal precioLinea = juego.getPrecio().multiply(BigDecimal.valueOf(item.getCantidad()));
             subtotal = subtotal.add(precioLinea);
 
@@ -78,6 +87,16 @@ public class CompraServiceImpl implements CompraService {
     @Override
     public List<Compra> historialPorUsuario(Long usuarioId) {
         return compraRepository.findByUsuarioIdOrderByFechaCompraDesc(usuarioId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CompraResumen> historialResumido(Long usuarioId) {
+        // Se arma el DTO dentro de la transaccion: las relaciones LAZY no se pueden
+        // leer despues (open-in-view=false), por eso no se devuelve la entidad.
+        return compraRepository.findByUsuarioIdOrderByFechaCompraDesc(usuarioId).stream()
+                .map(CompraResumen::desde)
+                .toList();
     }
 
     @Override

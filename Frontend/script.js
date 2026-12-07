@@ -244,17 +244,32 @@
     }
   }
 
-  // RF-04: registra la compra en el backend (Compra + DetalleCompra). No bloquea
-  // el flujo si el backend no responde, para no interrumpir la demo en vivo.
+  // Peticion autenticada a la API: agrega el token JWT de la sesion.
+  async function apiFetch(path, options = {}) {
+    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    if (state.token) headers.Authorization = `Bearer ${state.token}`;
+    const response = await fetch(`${API_BASE}${path}`, { ...options, headers });
+    let data = null;
+    try { data = await response.json(); } catch { data = null; }
+    return { ok: response.ok, status: response.status, data };
+  }
+
+  // Sesion vencida o token invalido (401): se cierra la sesion local y se pide ingresar de nuevo.
+  function handleExpiredSession() {
+    setSession(null, null);
+    refreshAuthUI();
+    closeModal('modal-dashboard', false);
+    openModal('modal-login');
+    showToast('Tu sesión expiró. Inicia sesión nuevamente', 'error');
+  }
+
+  // RF-04 / RF-07: registra la compra en el backend (Compra + DetalleCompra), que valida
+  // y descuenta el stock. Si el backend no responde, la demo sigue en modo local.
   async function persistCompraRemote(cartItems, discountCode) {
-    if (!state.token) return;
+    if (!state.token) return { offline: true };
     try {
-      await fetch(`${API_BASE}/compras`, {
+      return await apiFetch('/compras', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${state.token}`
-        },
         body: JSON.stringify({
           items: cartItems.map(item => ({ juegoId: Number(item.id), cantidad: item.quantity })),
           cuponCodigo: discountCode || null
@@ -262,6 +277,27 @@
       });
     } catch (err) {
       console.warn('No se pudo registrar la compra en el backend Java.', err);
+      return { offline: true };
+    }
+  }
+
+  // RF-07 y RF-08: historial y devoluciones del usuario desde la API. null = backend no disponible.
+  async function fetchAccountRemote() {
+    if (!state.token) return null;
+    try {
+      const [compras, devoluciones] = await Promise.all([
+        apiFetch('/compras/historial'),
+        apiFetch('/devoluciones')
+      ]);
+      if (compras.status === 401 || devoluciones.status === 401) {
+        handleExpiredSession();
+        return null;
+      }
+      if (!compras.ok || !devoluciones.ok) return null;
+      return { compras: compras.data || [], devoluciones: devoluciones.data || [] };
+    } catch (err) {
+      console.warn('No se pudo leer el historial del backend; se muestra el historial local.', err);
+      return null;
     }
   }
 
@@ -873,11 +909,22 @@
     }
 
     // RF-04: registra la compra en el backend Java (Compra + DetalleCompra en PostgreSQL).
-    await persistCompraRemote(state.cart, state.discountCode);
+    const result = await persistCompraRemote(state.cart, state.discountCode);
 
     if (elements.checkoutButton) {
       elements.checkoutButton.disabled = false;
       elements.checkoutButton.textContent = 'Finalizar compra';
+    }
+
+    if (!result.offline && !result.ok) {
+      if (result.status === 401) {
+        closeModal('modal-cart', false);
+        handleExpiredSession();
+        return;
+      }
+      // Por ejemplo: stock insuficiente o cupon vencido. El carrito se conserva.
+      showToast(result.data?.error || 'No se pudo registrar la compra', 'error');
+      return;
     }
 
     const now = new Date().toISOString();
@@ -1112,6 +1159,70 @@
 
     const accountEmail = $('#dashboard-info-email');
     if (accountEmail) accountEmail.setAttribute('title', email);
+
+    renderDashboardRemote();
+  }
+
+  const RETURN_STATUS_LABELS = { PENDIENTE: 'Pendiente', APROBADA: 'Aprobada', RECHAZADA: 'Rechazada' };
+
+  // Con el backend disponible, el perfil muestra las compras y devoluciones guardadas en PostgreSQL.
+  async function renderDashboardRemote() {
+    const account = await fetchAccountRemote();
+    if (!account) return;
+
+    const blocked = new Set(account.devoluciones
+      .filter(d => d.estado === 'PENDIENTE' || d.estado === 'APROBADA')
+      .map(d => d.compraId));
+
+    const purchasesContainer = $('#dashboard-purchases-list');
+    purchasesContainer.innerHTML = account.compras.length
+      ? `<div class="dashboard-list">${account.compras.map(compra => {
+          const titles = (compra.items || []).map(item => `${item.juego} ×${item.cantidad}`).join(', ');
+          const canReturn = compra.estado === 'COMPLETADA' && !blocked.has(compra.id);
+          const action = canReturn
+            ? `<button class="btn-return" type="button" data-compra="${Number(compra.id)}">Solicitar devolución</button>`
+            : `<span class="return-tag">${compra.estado === 'DEVUELTA' ? 'Devuelta' : 'Devolución solicitada'}</span>`;
+          return `
+          <div class="dashboard-item">
+            <div class="dashboard-item-info"><strong>Compra #${Number(compra.id)} · ${escapeHTML(titles)}</strong><span>${formatDate(compra.fechaCompra)}${compra.cuponCodigo ? ` · Cupón ${escapeHTML(compra.cuponCodigo)}` : ''}</span></div>
+            <div class="dashboard-item-actions"><span class="dashboard-item-price">${formatCurrency(Number(compra.total) || 0)}</span>${action}</div>
+          </div>`;
+        }).join('')}</div>`
+      : '<p class="dashboard-empty">Aún no has realizado ninguna compra.</p>';
+
+    const returnsContainer = $('#dashboard-returns-list');
+    returnsContainer.innerHTML = account.devoluciones.length
+      ? `<div class="dashboard-list">${account.devoluciones.map(d => `
+          <div class="dashboard-item"><div class="dashboard-item-info"><strong>Compra #${Number(d.compraId)} · ${escapeHTML(d.motivo)}</strong><span>Solicitado el ${formatDate(d.fechaSolicitud)}${d.observacion ? ` · ${escapeHTML(d.observacion)}` : ''}</span></div><span class="return-tag">${RETURN_STATUS_LABELS[d.estado] || escapeHTML(d.estado)}</span></div>`).join('')}</div>`
+      : '<p class="dashboard-empty">No tienes devoluciones registradas.</p>';
+  }
+
+  // RF-08 (CU-06): solicitud de devolucion registrada en el backend.
+  async function requestReturnRemote(compraId) {
+    const motivo = window.prompt('¿Por qué deseas devolver esta compra? (máximo 300 caracteres)');
+    if (motivo === null) return;
+    if (!motivo.trim()) {
+      showToast('Indica el motivo de la devolución', 'error');
+      return;
+    }
+    try {
+      const result = await apiFetch('/devoluciones', {
+        method: 'POST',
+        body: JSON.stringify({ compraId: Number(compraId), motivo: motivo.trim().slice(0, 300) })
+      });
+      if (result.status === 401) {
+        handleExpiredSession();
+        return;
+      }
+      if (!result.ok) {
+        showToast(result.data?.error || 'No se pudo registrar la devolución', 'error');
+        return;
+      }
+      showToast('Solicitud de devolución registrada. Estado: pendiente');
+      renderDashboard();
+    } catch {
+      showToast('No se pudo conectar con el servidor', 'error');
+    }
   }
 
   function requestReturn(purchaseId) {
@@ -1390,6 +1501,11 @@
     });
 
     $('#dashboard-purchases-list')?.addEventListener('click', event => {
+      const remoteButton = event.target.closest('[data-compra]');
+      if (remoteButton) {
+        requestReturnRemote(remoteButton.dataset.compra);
+        return;
+      }
       const button = event.target.closest('[data-return]');
       if (button) requestReturn(button.dataset.return);
     });

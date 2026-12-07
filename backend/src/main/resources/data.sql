@@ -1,4 +1,5 @@
 -- Se ejecuta en cada arranque: reinicia el catalogo y los cupones.
+DELETE FROM devoluciones;
 DELETE FROM detalle_compra;
 DELETE FROM compras;
 DELETE FROM juegos;

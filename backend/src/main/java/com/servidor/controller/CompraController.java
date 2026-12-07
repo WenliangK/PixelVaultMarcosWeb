@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import com.servidor.dto.CompraRequest;
+import com.servidor.dto.CompraResumen;
 import com.servidor.model.Compra;
 import com.servidor.service.CompraService;
 import com.servidor.service.NegocioException;
@@ -31,7 +32,7 @@ public class CompraController {
         Long usuarioId = (Long) httpRequest.getAttribute("usuarioId");
         try {
             Compra compra = compraService.crearCompra(usuarioId, request);
-            return ResponseEntity.ok(compra);
+            return ResponseEntity.ok(CompraResumen.desde(compra));
         } catch (NegocioException e) {
             Map<String, String> body = new HashMap<>();
             body.put("error", e.getMessage());
@@ -40,8 +41,8 @@ public class CompraController {
     }
 
     @GetMapping("/historial")
-    public List<Compra> historial(HttpServletRequest httpRequest) {
+    public List<CompraResumen> historial(HttpServletRequest httpRequest) {
         Long usuarioId = (Long) httpRequest.getAttribute("usuarioId");
-        return compraService.historialPorUsuario(usuarioId);
+        return compraService.historialResumido(usuarioId);
     }
 }
