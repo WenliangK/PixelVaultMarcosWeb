@@ -34,6 +34,18 @@ mvn test        # 18 pruebas JUnit 5 + Mockito (compras, cupones, usuarios y val
 `.github/workflows/ci.yml` (GitHub Actions) ejecuta `mvn verify` en cada push y Pull Request a `main`,
 y construye la imagen Docker del backend; solo desde `main` la publica en GitHub Container Registry.
 
+### Prueba de humo de extremo a extremo
+
+El job «Prueba de humo con Docker Compose» del CI levanta base, backend y frontend con
+`docker compose up --build -d`, muestra `docker ps` y ejecuta `scripts/prueba-humo.sh`, que
+recorre el flujo completo contra la API real: registro, login, cupón, compra, control de stock,
+historial, devolución, 401/403 de Spring Security, aprobación del administrador y reportes.
+Para correrla en tu equipo, con los contenedores arriba:
+
+```bash
+ADMIN_USER=admin@pixelvault.pe ADMIN_PASS=<clave de tu .env> ./scripts/prueba-humo.sh
+```
+
 ## 1. Requisitos previos
 
 - **Java 17** o superior (`java -version`)

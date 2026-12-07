@@ -63,3 +63,53 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:latest
+
+  prueba-humo:
+    name: Prueba de humo con Docker Compose (extremo a extremo)
+    needs: build-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Crear el archivo .env con claves aleatorias
+        run: |
+          ADMIN_PASS=$(openssl rand -hex 16)
+          echo "::add-mask::$ADMIN_PASS"
+          {
+            echo "DB_PASSWORD=$(openssl rand -hex 16)"
+            echo "PIXELVAULT_JWT_SECRET=$(openssl rand -hex 32)"
+            echo "PIXELVAULT_ADMIN_USERNAME=admin@pixelvault.pe"
+            echo "PIXELVAULT_ADMIN_PASSWORD=$ADMIN_PASS"
+          } > .env
+          echo "ADMIN_USER=admin@pixelvault.pe" >> "$GITHUB_ENV"
+          echo "ADMIN_PASS=$ADMIN_PASS" >> "$GITHUB_ENV"
+
+      - name: Construir y levantar los contenedores
+        run: docker compose up --build -d
+
+      - name: Esperar a que el backend responda
+        run: |
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8080/api/juegos > /dev/null && exit 0
+            sleep 3
+          done
+          docker compose logs backend
+          exit 1
+
+      - name: Contenedores en ejecución (docker ps)
+        run: docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"
+
+      - name: Recorrer el flujo de cliente y administrador
+        run: ./scripts/prueba-humo.sh http://localhost:8080/api
+
+      - name: Frontend servido por Nginx
+        run: curl -s -o /dev/null -w "GET http://localhost -> HTTP %{http_code}\n" http://localhost
+
+      - name: Registros del backend si algo falla
+        if: failure()
+        run: docker compose logs backend
+
+      - name: Apagar los contenedores
+        if: always()
+        run: docker compose down -v
